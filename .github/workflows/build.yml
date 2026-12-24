@@ -1,0 +1,43 @@
+name: Notch bauen und Release veroeffentlichen
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - name: Code auschecken
+        uses: actions/checkout@v4
+
+      - name: Version festlegen
+        id: version
+        run: echo "version=1.0.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+
+      - name: Normale Version bauen (Update-Suche beim ersten Start des Tages)
+        run: bash scripts/build.sh "${{ steps.version.outputs.version }}" stable
+
+      - name: DEV-Version bauen (Update-Suche bei jedem Start)
+        run: bash scripts/build.sh "${{ steps.version.outputs.version }}" dev
+
+      - name: DMGs pruefen
+        run: ls -lh dist/
+
+      - name: Release veroeffentlichen
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "v${{ steps.version.outputs.version }}" \
+            dist/Notch.dmg dist/Notch-DEV.dmg \
+            --title "Notch ${{ steps.version.outputs.version }}" \
+            --notes "Automatisch gebaut aus Commit ${{ github.sha }}.
+
+          - **Notch.dmg** — normale Version, sucht beim ersten Start des Tages nach Updates.
+          - **Notch-DEV.dmg** — DEV-Version, sucht bei jedem Start nach Updates.
+
+          Beide Versionen installieren Updates automatisch und ohne Rueckfrage. Nur Apple Silicon, macOS 12 oder neuer. Erster Start: Rechtsklick auf die App und **Oeffnen** waehlen."
