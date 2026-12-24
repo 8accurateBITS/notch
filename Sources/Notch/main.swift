@@ -11,9 +11,9 @@
 // ist ein rein visuelles Overlay; Klicks gehen durch die Notch hindurch.
 // Gezeichnet wird nur die schwarze Notch-Form selbst: oben buendig,
 // exakt so hoch wie die Menueleiste, untere Ecken abgerundet.
-// Faert der Cursor ueber die Notch, wird sie milchig durchsichtig
-// (Frosted Glass), sodass man verschwommen sieht, was dahinter liegt;
-// beim Wegfahren wird sie wieder schwarz wie beim echten MacBook Air.
+// Faert der Cursor ueber die Notch, wird sie komplett unsichtbar,
+// sodass die Menueleiste dahinter sichtbar und nutzbar ist; beim
+// Wegfahren wird sie wieder schwarz wie beim echten MacBook Air.
 
 import AppKit
 import Foundation
@@ -47,11 +47,8 @@ enum Config {
     static let notchWidth: CGFloat = 190
     static let notchCornerRadius: CGFloat = 11
 
-    /// Hover-Effekt: Dauer des weichen Uebergangs schwarz <-> milchig
-    /// und Rest-Schwarzanteil ueber dem Frosted Glass beim Hovern
-    /// (0 = nur Glas, 1 = komplett schwarz).
-    static let hoverFadeDuration: TimeInterval = 0.3
-    static let hoverBlackAlpha: CGFloat = 0.3
+    /// Hover-Effekt: Dauer des weichen Uebergangs schwarz <-> unsichtbar.
+    static let hoverFadeDuration: TimeInterval = 0.28
 }
 
 // MARK: - Log
@@ -73,11 +70,8 @@ func log(_ message: String) {
 // MARK: - Notch-Zeichnung
 
 final class NotchView: NSView {
-    /// Frosted-Glass-Ebene (Blur von dem, was hinter der Notch liegt),
-    /// normal unsichtbar, beim Hovern eingeblendet.
-    private let effectView = NSVisualEffectView()
-    /// Schwarze Ebene darueber; beim Hovern auf Rest-Schwarz abgeblendet,
-    /// sodass die Notch milchig durchsichtig wird statt ganz zu verschwinden.
+    /// Schwarze Ebene; beim Hovern komplett ausgeblendet, sodass die
+    /// Menueleiste dahinter sichtbar und nutzbar ist.
     private let blackView = NSView()
     private(set) var isHovering = false
 
@@ -91,26 +85,11 @@ final class NotchView: NSView {
     }
 
     private func setup() {
-        // Milchiges Glas, das sich an Hell/Dunkel der Menueleiste anpasst.
-        // behindWindow verwischt den Inhalt hinter dem Overlay-Fenster,
-        // also auch verdeckte Menueeintraege.
-        effectView.material = .popover
-        effectView.blendingMode = .behindWindow
-        effectView.state = .active
-        effectView.alphaValue = 0
-        effectView.isHidden = true
-
         blackView.wantsLayer = true
         blackView.layer?.backgroundColor = NSColor.black.cgColor
-
-        // Reihenfolge: Glas unten, Schwarz oben. Beide fuellen die View
-        // und bekommen nur unten abgerundete Ecken, oben buendig.
-        // Keine Uebergaenge, keine Verlaengerungen, kein Punkt.
-        for subview in [effectView, blackView] {
-            subview.frame = bounds
-            subview.autoresizingMask = [.width, .height]
-            addSubview(subview)
-        }
+        blackView.frame = bounds
+        blackView.autoresizingMask = [.width, .height]
+        addSubview(blackView)
         updateCornerMasks()
     }
 
@@ -121,43 +100,27 @@ final class NotchView: NSView {
 
     private func updateCornerMasks() {
         let radius = min(Config.notchCornerRadius, bounds.height / 2)
-        for subview in [effectView, blackView] {
-            subview.wantsLayer = true
-            subview.layer?.cornerRadius = radius
-            // AppKit-Koordinaten: minY ist unten, also nur die beiden
-            // unteren Ecken abrunden, oben bleibt die Kante gerade.
-            subview.layer?.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
-            subview.layer?.masksToBounds = true
-        }
+        blackView.wantsLayer = true
+        blackView.layer?.cornerRadius = radius
+        blackView.layer?.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
+        blackView.layer?.masksToBounds = true
     }
 
-    /// Weicher Uebergang: Hovern blendet das Glas ein und das Schwarz
-    /// auf den Restanteil ab, Wegfahren umgekehrt.
+    /// Weicher Uebergang: Hovern blendet die Notch komplett aus,
+    /// Wegfahren blendet sie wieder schwarz ein.
     func setHovering(_ hovering: Bool) {
         guard hovering != isHovering else { return }
         isHovering = hovering
-        if hovering {
-            effectView.isHidden = false
-        }
-        NSAnimationContext.runAnimationGroup({ context in
+        NSAnimationContext.runAnimationGroup { context in
             context.duration = Config.hoverFadeDuration
             context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            effectView.animator().alphaValue = hovering ? 1 : 0
-            blackView.animator().alphaValue = hovering ? Config.hoverBlackAlpha : 1
-        }, completionHandler: { [weak self] in
-            // Glas erst verstecken, wenn ganz ausgeblendet und der
-            // Cursor nicht schon wieder darueber ist.
-            guard let self, !self.isHovering else { return }
-            self.effectView.isHidden = true
-        })
+            blackView.animator().alphaValue = hovering ? 0 : 1
+        }
     }
 
-    /// Sofort zurueck auf schwarz, z. B. wenn die Notch ausgeblendet wird,
-    /// damit sie beim Einblenden nicht milchig startet.
+    /// Sofort zurueck auf schwarz, z. B. wenn die Notch ausgeblendet wird.
     func resetHover() {
         isHovering = false
-        effectView.alphaValue = 0
-        effectView.isHidden = true
         blackView.alphaValue = 1
     }
 }
