@@ -11,9 +11,13 @@
 // ist ein rein visuelles Overlay; Klicks gehen durch die Notch hindurch.
 // Gezeichnet wird nur die schwarze Notch-Form selbst: oben buendig,
 // exakt so hoch wie die Menueleiste, untere Ecken abgerundet.
+// Faert der Cursor ueber die Notch, wird sie milchig durchsichtig
+// (Frosted Glass), sodass man verschwommen sieht, was dahinter liegt;
+// beim Wegfahren wird sie wieder schwarz wie beim echten MacBook Air.
 
 import AppKit
 import Foundation
+import QuartzCore
 
 // MARK: - Konfiguration
 
@@ -42,6 +46,12 @@ enum Config {
     // und wird beim Positionieren gelesen, nicht fest verdrahtet.
     static let notchWidth: CGFloat = 190
     static let notchCornerRadius: CGFloat = 11
+
+    /// Hover-Effekt: Dauer des weichen Uebergangs schwarz <-> milchig
+    /// und Rest-Schwarzanteil ueber dem Frosted Glass beim Hovern
+    /// (0 = nur Glas, 1 = komplett schwarz).
+    static let hoverFadeDuration: TimeInterval = 0.3
+    static let hoverBlackAlpha: CGFloat = 0.3
 }
 
 // MARK: - Log
@@ -63,36 +73,105 @@ func log(_ message: String) {
 // MARK: - Notch-Zeichnung
 
 final class NotchView: NSView {
-    override var isFlipped: Bool { false }
+    /// Frosted-Glass-Ebene (Blur von dem, was hinter der Notch liegt),
+    /// normal unsichtbar, beim Hovern eingeblendet.
+    private let effectView = NSVisualEffectView()
+    /// Schwarze Ebene darueber; beim Hovern auf Rest-Schwarz abgeblendet,
+    /// sodass die Notch milchig durchsichtig wird statt ganz zu verschwinden.
+    private let blackView = NSView()
+    private(set) var isHovering = false
 
-    override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
-        // Nur die schwarze Notch-Form: oben buendig mit der
-        // Bildschirmkante, Seiten gerade, untere Ecken abgerundet.
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        setup()
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) wird nicht benutzt")
+    }
+
+    private func setup() {
+        // Milchiges Glas, das sich an Hell/Dunkel der Menueleiste anpasst.
+        // behindWindow verwischt den Inhalt hinter dem Overlay-Fenster,
+        // also auch verdeckte Menueeintraege.
+        effectView.material = .popover
+        effectView.blendingMode = .behindWindow
+        effectView.state = .active
+        effectView.alphaValue = 0
+        effectView.isHidden = true
+
+        blackView.wantsLayer = true
+        blackView.layer?.backgroundColor = NSColor.black.cgColor
+
+        // Reihenfolge: Glas unten, Schwarz oben. Beide fuellen die View
+        // und bekommen nur unten abgerundete Ecken, oben buendig.
         // Keine Uebergaenge, keine Verlaengerungen, kein Punkt.
-        let b = bounds
-        let r = min(Config.notchCornerRadius, b.height / 2)
-        let path = NSBezierPath()
-        path.move(to: NSPoint(x: b.minX, y: b.maxY))
-        path.line(to: NSPoint(x: b.maxX, y: b.maxY))
-        path.line(to: NSPoint(x: b.maxX, y: b.minY + r))
-        path.curve(to: NSPoint(x: b.maxX - r, y: b.minY),
-                   controlPoint1: NSPoint(x: b.maxX, y: b.minY + r * 0.45),
-                   controlPoint2: NSPoint(x: b.maxX - r * 0.45, y: b.minY))
-        path.line(to: NSPoint(x: b.minX + r, y: b.minY))
-        path.curve(to: NSPoint(x: b.minX, y: b.minY + r),
-                   controlPoint1: NSPoint(x: b.minX + r * 0.45, y: b.minY),
-                   controlPoint2: NSPoint(x: b.minX, y: b.minY + r * 0.45))
-        path.close()
+        for subview in [effectView, blackView] {
+            subview.frame = bounds
+            subview.autoresizingMask = [.width, .height]
+            addSubview(subview)
+        }
+        updateCornerMasks()
+    }
 
-        NSColor.black.setFill()
-        path.fill()
+    override func resizeSubviews(withOldSize oldSize: NSSize) {
+        super.resizeSubviews(withOldSize: oldSize)
+        updateCornerMasks()
+    }
+
+    private func updateCornerMasks() {
+        let radius = min(Config.notchCornerRadius, bounds.height / 2)
+        for subview in [effectView, blackView] {
+            subview.wantsLayer = true
+            subview.layer?.cornerRadius = radius
+            // AppKit-Koordinaten: minY ist unten, also nur die beiden
+            // unteren Ecken abrunden, oben bleibt die Kante gerade.
+            subview.layer?.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
+            subview.layer?.masksToBounds = true
+        }
+    }
+
+    /// Weicher Uebergang: Hovern blendet das Glas ein und das Schwarz
+    /// auf den Restanteil ab, Wegfahren umgekehrt.
+    func setHovering(_ hovering: Bool) {
+        guard hovering != isHovering else { return }
+        isHovering = hovering
+        if hovering {
+            effectView.isHidden = false
+        }
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = Config.hoverFadeDuration
+            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            effectView.animator().alphaValue = hovering ? 1 : 0
+            blackView.animator().alphaValue = hovering ? Config.hoverBlackAlpha : 1
+        }, completionHandler: { [weak self] in
+            // Glas erst verstecken, wenn ganz ausgeblendet und der
+            // Cursor nicht schon wieder darueber ist.
+            guard let self, !self.isHovering else { return }
+            self.effectView.isHidden = true
+        })
+    }
+
+    /// Sofort zurueck auf schwarz, z. B. wenn die Notch ausgeblendet wird,
+    /// damit sie beim Einblenden nicht milchig startet.
+    func resetHover() {
+        isHovering = false
+        effectView.alphaValue = 0
+        effectView.isHidden = true
+        blackView.alphaValue = 1
     }
 }
 
 // MARK: - Overlay-Fenster
 
 final class NotchWindow: NSWindow {
+    private let notchView = NotchView()
+
+    /// Bereich, in dem der Cursor als "ueber der Notch" zaehlt.
+    /// 1 pt groesser als das Fenster, damit auch die oberste
+    /// Bildschirmkante (y = Bildschirmoberkante) noch zaehlt.
+    var hoverFrame: NSRect { frame.insetBy(dx: -1, dy: -1) }
+
     init() {
         super.init(contentRect: NSRect(x: 0, y: 0,
                                        width: Config.notchWidth,
@@ -107,7 +186,15 @@ final class NotchWindow: NSWindow {
         level = .screenSaver               // ueber normalen Fenstern und Vollbild-Apps
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         isReleasedWhenClosed = false
-        contentView = NotchView()
+        contentView = notchView
+    }
+
+    func setHovering(_ hovering: Bool) {
+        notchView.setHovering(hovering)
+    }
+
+    func resetHover() {
+        notchView.resetHover()
     }
 
     override var canBecomeKey: Bool { false }
@@ -401,6 +488,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var notchWindow: NotchWindow?
     private var statusItem: NSStatusItem?
     private var notchVisible = true
+    private var hoverTimer: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Hintergrund-App: kein Dock-Icon, Notch bleibt trotzdem sichtbar.
@@ -412,6 +500,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.orderFrontRegardless()
 
         setupStatusItem()
+        startHoverWatch()
 
         NotificationCenter.default.addObserver(
             self, selector: #selector(screenChanged),
@@ -427,6 +516,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
             Updater.shared.checkOnLaunchIfNeeded()
         }
+    }
+
+    /// Hover-Erkennung trotz klick-durchlaessigem Overlay: Das Fenster
+    /// bekommt wegen ignoresMouseEvents keine Maus-Events, also wird die
+    /// globale Cursorposition 20-mal pro Sekunde geprueft. Das braucht
+    /// keine Accessibility-Berechtigung und funktioniert auch im
+    /// Vollbild und waehrend ein Menue offen ist (.common-Modus).
+    private func startHoverWatch() {
+        let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
+            self?.updateHover()
+        }
+        timer.tolerance = 0.02
+        RunLoop.main.add(timer, forMode: .common)
+        hoverTimer = timer
+    }
+
+    private func updateHover() {
+        guard notchVisible, let window = notchWindow else { return }
+        window.setHovering(window.hoverFrame.contains(NSEvent.mouseLocation))
     }
 
     @objc private func screenChanged() {
@@ -490,6 +598,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             notchWindow?.orderFrontRegardless()
             sender.title = "Notch ausblenden"
         } else {
+            notchWindow?.resetHover()
             notchWindow?.orderOut(nil)
             sender.title = "Notch einblenden"
         }
