@@ -1,10 +1,9 @@
 # Notch
 
-Eine kleine macOS-App, die eine **MacBook-Air-13"-Notch vortäuscht**: eine schwarze
-Notch-Form oben mittig am Bildschirm, mit abgerundeten unteren Ecken — auch auf
-Macs ganz ohne echte Notch. Die Menüleiste fließt optisch um die Notch herum:
-konkave Übergänge an ihrer Unterkante und eine auslaufende Verlängerung in
-Menüleisten-Farbe (Hell/Dunkel passend) links und rechts der Notch.
+Eine kleine macOS-App, die eine **MacBook-Air-13"-Notch vortäuscht**: nur die
+schwarze Notch-Form oben mittig am Bildschirm, 190 pt breit, exakt so hoch wie
+die Menüleiste, mit abgerundeten unteren Ecken — auch auf Macs ganz ohne echte
+Notch. Keine Übergänge, keine Verlängerungen, kein Kamera-Punkt.
 
 Die App läuft als Hintergrund-/Menüleisten-App **ohne Dock-Icon**. Die Notch bleibt
 immer sichtbar: über allen Fenstern, auf allen Spaces und auch in Vollbild-Apps.
@@ -64,10 +63,9 @@ das die App dann findet.
 - Menüleisten-Symbole und App-Menüs, die unter der Notch liegen, sind
   verdeckt — genau wie bei der echten Notch. Bei sehr vielen Menüleisten-
   Symbolen kann das echte Menü darunter verschwinden. Die App kann
-  Menüeinträge anderer Programme nicht verschieben; das „Herumfließen“
-  der Menüleiste ist rein optisch (Übergänge und Farbverlauf), keine
-  echte Umleitung. Die Notch ist dafür etwas schmaler als vorher, damit
-  möglichst wenig Menüleiste verdeckt wird.
+  Menüeinträge anderer Programme nicht verschieben und die Menüleiste
+  nicht um die Notch herum umleiten; sie zeichnet nur die schwarze
+  Notch-Form darüber.
 - Bei mehreren Displays erscheint die Notch auf dem Hauptdisplay
   (dem mit der Menüleiste). Hat das Display eine echte Notch, übernimmt die
   App deren Größe.
