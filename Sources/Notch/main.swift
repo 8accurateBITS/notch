@@ -85,18 +85,6 @@ final class NotchView: NSView {
 
         NSColor.black.setFill()
         path.fill()
-
-        // Kleine Kamera-Linse in der Mitte, dezent wie beim Original.
-        let camRadius: CGFloat = 4.5
-        let camRect = NSRect(x: b.midX - camRadius,
-                             y: b.midY - camRadius,
-                             width: camRadius * 2,
-                             height: camRadius * 2)
-        NSColor(white: 0.16, alpha: 1).setFill()
-        NSBezierPath(ovalIn: camRect).fill()
-        let glintRect = NSRect(x: b.midX - 1.6, y: b.midY + 0.6, width: 2.4, height: 2.4)
-        NSColor(white: 0.35, alpha: 1).setFill()
-        NSBezierPath(ovalIn: glintRect).fill()
     }
 }
 
