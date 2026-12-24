@@ -10,6 +10,11 @@ immer sichtbar: über allen Fenstern, auf allen Spaces und auch in Vollbild-Apps
 Über das kleine Notch-Symbol rechts in der Menüleiste lässt sie sich ausblenden,
 nach Updates suchen oder beenden.
 
+Fährt man mit dem Cursor über die Notch, wird sie **milchig durchsichtig**
+(Frosted Glass mit weichem Übergang), sodass man verschwommen sieht, was
+dahinter liegt. Beim Wegfahren wird sie wieder schwarz wie beim echten
+MacBook Air.
+
 ## Installation
 
 1. Im [neuesten Release](../../releases/latest) die passende DMG laden:
