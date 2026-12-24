@@ -6,9 +6,12 @@
 // Notch ueber allen Fenstern (auch im Vollbild) sichtbar.
 //
 // Was macOS nicht erlaubt: Echte Fenster- oder Menueleisten-Umleitung
-// (Fenster unter der Notch automatisch verschieben) geht ohne
-// Accessibility-Berechtigung und private APIs nicht. Diese App ist ein
-// rein visuelles Overlay; Klicks gehen durch die Notch hindurch.
+// (Fenster oder Menueeintraege unter der Notch automatisch verschieben)
+// geht ohne Accessibility-Berechtigung und private APIs nicht. Diese App
+// ist ein rein visuelles Overlay; Klicks gehen durch die Notch hindurch.
+// Die Menueleiste "fliesst" nur optisch um die Notch herum: konkave
+// Uebergaenge an der Menueleisten-Unterkante plus eine auslaufende
+// Verlaengerung in Menueleisten-Farbe links und rechts der Notch.
 
 import AppKit
 import Foundation
@@ -36,10 +39,15 @@ enum Config {
     static var assetName: String { isDev ? "Notch-DEV.dmg" : "Notch.dmg" }
 
     // Notch-Masse, orientiert am 13" MacBook Air (M2/M3/M4):
-    // ca. 200 pt breit, ca. 32 pt hoch (etwas tiefer als die Menueleiste).
-    static let notchWidth: CGFloat = 200
-    static let notchHeight: CGFloat = 32
+    // ca. 190 pt breit, ca. 36 pt hoch (etwas tiefer als die Menueleiste,
+    // damit unter der Menueleiste Platz fuer den abgerundeten Uebergang ist).
+    static let notchWidth: CGFloat = 190
+    static let notchHeight: CGFloat = 36
     static let notchCornerRadius: CGFloat = 11
+    /// Breite der optischen Menueleisten-Verlaengerung links/rechts der Notch.
+    static let shoulderWidth: CGFloat = 36
+    /// Radius der konkaven Uebergaenge von der Menueleiste zur Notch.
+    static let transitionRadius: CGFloat = 10
 }
 
 // MARK: - Log
@@ -63,28 +71,77 @@ func log(_ message: String) {
 final class NotchView: NSView {
     override var isFlipped: Bool { false }
 
+    /// Breite der eigentlichen Notch (ohne Menueleisten-Verlaengerung).
+    var notchWidth: CGFloat = Config.notchWidth
+    /// Hoehe der System-Menueleiste auf dem Hauptdisplay.
+    var menuBarHeight: CGFloat = 24
+
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
         let b = bounds
         let r = Config.notchCornerRadius
+        let notchLeft = b.midX - notchWidth / 2
+        let notchRight = b.midX + notchWidth / 2
+        let menuBottom = b.maxY - menuBarHeight
+        // Konkaver Uebergang nur, soweit die Notch unter die Menueleiste ragt.
+        let fillet = min(Config.transitionRadius, max(0, menuBottom - b.minY))
 
-        // Form: oben buendig mit der Bildschirmkante, Seiten gerade,
-        // untere Ecken abgerundet wie bei der echten Notch.
+        drawMenuBarShoulders(bounds: b, notchLeft: notchLeft,
+                             notchRight: notchRight, menuBottom: menuBottom)
+
+        // Notch-Form: oben buendig mit der Bildschirmkante, an der
+        // Menueleisten-Unterkante konkav auslaufend (die Menueleiste
+        // "fliesst" optisch um die Notch herum), unten abgerundet.
         let path = NSBezierPath()
-        path.move(to: NSPoint(x: b.minX, y: b.maxY))
-        path.line(to: NSPoint(x: b.maxX, y: b.maxY))
-        path.line(to: NSPoint(x: b.maxX, y: b.minY + r))
-        path.curve(to: NSPoint(x: b.maxX - r, y: b.minY),
-                   controlPoint1: NSPoint(x: b.maxX, y: b.minY + r * 0.45),
-                   controlPoint2: NSPoint(x: b.maxX - r * 0.45, y: b.minY))
-        path.line(to: NSPoint(x: b.minX + r, y: b.minY))
-        path.curve(to: NSPoint(x: b.minX, y: b.minY + r),
-                   controlPoint1: NSPoint(x: b.minX + r * 0.45, y: b.minY),
-                   controlPoint2: NSPoint(x: b.minX, y: b.minY + r * 0.45))
+        path.move(to: NSPoint(x: notchLeft, y: b.maxY))
+        path.line(to: NSPoint(x: notchRight, y: b.maxY))
+        path.line(to: NSPoint(x: notchRight, y: menuBottom))
+        path.line(to: NSPoint(x: notchRight + fillet, y: menuBottom))
+        path.curve(to: NSPoint(x: notchRight, y: menuBottom - fillet),
+                   controlPoint1: NSPoint(x: notchRight + fillet * 0.55, y: menuBottom),
+                   controlPoint2: NSPoint(x: notchRight, y: menuBottom - fillet * 0.55))
+        path.line(to: NSPoint(x: notchRight, y: b.minY + r))
+        path.curve(to: NSPoint(x: notchRight - r, y: b.minY),
+                   controlPoint1: NSPoint(x: notchRight, y: b.minY + r * 0.45),
+                   controlPoint2: NSPoint(x: notchRight - r * 0.45, y: b.minY))
+        path.line(to: NSPoint(x: notchLeft + r, y: b.minY))
+        path.curve(to: NSPoint(x: notchLeft, y: b.minY + r),
+                   controlPoint1: NSPoint(x: notchLeft + r * 0.45, y: b.minY),
+                   controlPoint2: NSPoint(x: notchLeft, y: b.minY + r * 0.45))
+        path.line(to: NSPoint(x: notchLeft, y: menuBottom - fillet))
+        path.curve(to: NSPoint(x: notchLeft - fillet, y: menuBottom),
+                   controlPoint1: NSPoint(x: notchLeft, y: menuBottom - fillet * 0.55),
+                   controlPoint2: NSPoint(x: notchLeft - fillet * 0.55, y: menuBottom))
+        path.line(to: NSPoint(x: notchLeft, y: menuBottom))
         path.close()
 
         NSColor.black.setFill()
         path.fill()
+    }
+
+    /// Zeichnet links und rechts der Notch eine Verlängerung in
+    /// Menüleisten-Farbe (Hell/Dunkel passend), die nach außen ausläuft.
+    /// Dadurch wirkt die Menüleiste wie ein Stück mit der Notch, statt
+    /// dass die Notch als fremder Block in ihr hängt. Menüeinträge
+    /// dahinter werden dadurch nicht verschoben, nur optisch überblendet.
+    private func drawMenuBarShoulders(bounds b: NSRect, notchLeft: CGFloat,
+                                      notchRight: CGFloat, menuBottom: CGFloat) {
+        let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let menuColor = isDark
+            ? NSColor(white: 0.08, alpha: 0.95)
+            : NSColor(white: 0.98, alpha: 0.92)
+        let clear = menuColor.withAlphaComponent(0)
+
+        let leftRect = NSRect(x: b.minX, y: menuBottom,
+                              width: notchLeft - b.minX, height: b.maxY - menuBottom)
+        if leftRect.width > 0, let gradient = NSGradient(colors: [clear, menuColor]) {
+            gradient.draw(in: leftRect, angle: 0)
+        }
+        let rightRect = NSRect(x: notchRight, y: menuBottom,
+                               width: b.maxX - notchRight, height: b.maxY - menuBottom)
+        if rightRect.width > 0, let gradient = NSGradient(colors: [menuColor, clear]) {
+            gradient.draw(in: rightRect, angle: 0)
+        }
     }
 }
 
@@ -92,7 +149,9 @@ final class NotchView: NSView {
 
 final class NotchWindow: NSWindow {
     init() {
-        super.init(contentRect: NSRect(x: 0, y: 0, width: Config.notchWidth, height: Config.notchHeight),
+        super.init(contentRect: NSRect(x: 0, y: 0,
+                                       width: Config.notchWidth + 2 * Config.shoulderWidth,
+                                       height: Config.notchHeight),
                    styleMask: [.borderless],
                    backing: .buffered,
                    defer: false)
@@ -118,10 +177,18 @@ final class NotchWindow: NSWindow {
         var width = Config.notchWidth
         var height = Config.notchHeight
 
+        // Echte Menüleisten-Höhe, damit der Übergang genau an ihrer
+        // Unterkante sitzt. visibleFrame lässt die Menüleiste aus.
+        var menuBarHeight = frame.maxY - screen.visibleFrame.maxY
+        if menuBarHeight < 10 || menuBarHeight > 40 {
+            menuBarHeight = NSStatusBar.system.thickness
+        }
+
         if #available(macOS 12.0, *) {
             let safeTop = screen.safeAreaInsets.top
             if safeTop > 0 {
                 height = safeTop
+                menuBarHeight = safeTop
                 if let left = screen.auxiliaryTopLeftArea,
                    let right = screen.auxiliaryTopRightArea {
                     let gap = frame.width - left.width - right.width
@@ -130,9 +197,14 @@ final class NotchWindow: NSWindow {
             }
         }
 
-        let x = frame.midX - width / 2
+        if let view = contentView as? NotchView {
+            view.notchWidth = width
+            view.menuBarHeight = menuBarHeight
+        }
+        let totalWidth = width + 2 * Config.shoulderWidth
+        let x = frame.midX - totalWidth / 2
         let y = frame.maxY - height
-        setFrame(NSRect(x: x, y: y, width: width, height: height), display: true)
+        setFrame(NSRect(x: x, y: y, width: totalWidth, height: height), display: true)
         contentView?.needsDisplay = true
     }
 }
@@ -416,6 +488,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSWorkspace.shared.notificationCenter.addObserver(
             self, selector: #selector(screenChanged),
             name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
+        // Hell/Dunkel-Wechsel: Menüleisten-Verlängerung neu einfärben.
+        DistributedNotificationCenter.default().addObserver(
+            self, selector: #selector(screenChanged),
+            name: Notification.Name("AppleInterfaceThemeChangedNotification"), object: nil)
 
         log("Notch \(Config.version) (\(Config.channel)) gestartet.")
         // Kurz warten, damit die Notch zuerst sichtbar ist, dann OTA.
